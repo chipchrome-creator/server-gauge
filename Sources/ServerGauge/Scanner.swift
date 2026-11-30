@@ -104,6 +104,12 @@ func scanServers() -> [ServerInfo] {
     let selfPid = ProcessInfo.processInfo.processIdentifier
     var result: [ServerInfo] = []
     for (pid, info) in byPid where pid != selfPid {
+        // Not a dev server: Claude Code sessions listen on a local port and
+        // run from the project folder, so the cwd rule alone lists them. Skip
+        // the `claude` CLI and anything whose executable lives in ~/Library
+        // (the desktop app's bundled claude, other app helpers).
+        if info.command == "claude" { continue }
+        if let exe = executablePath(pid), exe.hasPrefix(library + "/") { continue }
         // Working directory — the "which project is this?" answer. System
         // daemons run from / or /System…; project servers run from ~/… .
         // ~/Library is excluded too (Postgres.app internals, agents) so the
@@ -151,6 +157,12 @@ func scanServers() -> [ServerInfo] {
     return byGroup.values.sorted {
         $0.project.localizedCaseInsensitiveCompare($1.project) == .orderedAscending
     }
+}
+
+/** Absolute path of a process's executable (same-user processes need no privileges). */
+private func executablePath(_ pid: Int32) -> String? {
+    var buf = [CChar](repeating: 0, count: 4096) // PROC_PIDPATHINFO_MAXSIZE
+    return proc_pidpath(pid, &buf, UInt32(buf.count)) > 0 ? String(cString: buf) : nil
 }
 
 /** Deepest directory shared by two absolute paths. */
